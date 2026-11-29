@@ -1,0 +1,308 @@
+:root {
+  --bg: #000;
+  --fg: #e6dccb;
+  --muted: #8f8370;
+  --accent: #c8301a;
+  --hp: #b0141a;
+  --mana: #2a4fd0;
+  --panel: rgba(12, 8, 8, 0.82);
+  --border: #5a4636;
+  --fire: #ff7a2a;
+  --frost: #8fd0ff;
+  --lightning: #e8e0ff;
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: Georgia, 'Times New Roman', serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app { position: fixed; inset: 0; }
+
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+#hurt {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(170, 0, 0, 0.65));
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+#hurt.on { opacity: 1; transition: none; }
+
+#hud { position: absolute; inset: 0; pointer-events: none; }
+#hud[hidden] { display: none; }
+
+/* Orbes de vida y maná */
+.orb {
+  position: absolute;
+  top: calc(10px + var(--safe-t));
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  background: #120a0a;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px #000, inset 0 0 12px #000;
+}
+.orb.hp { left: calc(12px + var(--safe-l)); }
+.orb.mana { right: calc(12px + var(--safe-r)); }
+.orb .fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.35), transparent 40%), var(--hp);
+}
+.orb.mana .fill { background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.35), transparent 40%), var(--mana); }
+.orb .value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: bold;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000;
+}
+
+#floor-label {
+  position: absolute;
+  top: calc(12px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-shadow: 0 1px 2px #000;
+}
+
+#message {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 20px;
+  text-align: center;
+  text-shadow: 0 2px 4px #000;
+  opacity: 0;
+  transition: opacity 0.4s;
+  white-space: nowrap;
+}
+#message.on { opacity: 1; transition: none; }
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  background: rgba(230, 220, 200, 0.6);
+  box-shadow: 0 0 0 1px #000;
+}
+
+#staff {
+  position: absolute;
+  right: 24%;
+  bottom: -4%;
+  height: min(60vh, 360px);
+  image-rendering: pixelated;
+  transform-origin: bottom center;
+  transition: transform 0.12s ease-out;
+}
+#staff.cast { transform: translateY(8%) rotate(-6deg); transition: none; }
+
+/* Controles táctiles */
+.touch-zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+#touch-move { left: 0; width: 45%; }
+#touch-look { left: 45%; right: 0; }
+.stick-base {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 220, 200, 0.25);
+  background: rgba(0, 0, 0, 0.25);
+  display: none;
+}
+.stick-base.on { display: block; }
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: rgba(230, 220, 200, 0.35);
+}
+
+#spells {
+  position: absolute;
+  right: calc(16px + var(--safe-r));
+  bottom: calc(16px + var(--safe-b));
+  display: grid;
+  grid-template-columns: repeat(2, 72px);
+  grid-template-rows: repeat(2, 72px);
+  gap: 10px;
+  pointer-events: none;
+}
+.spell {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  background: var(--panel);
+  color: var(--fg);
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  cursor: pointer;
+  overflow: hidden;
+}
+.spell svg { width: 55%; height: 55%; }
+.spell[data-spell='fireball'] { grid-column: 1; grid-row: 2; }
+.spell[data-spell='fireball'] svg { fill: var(--fire); }
+.spell[data-spell='frostNova'] { grid-column: 2; grid-row: 2; }
+.spell[data-spell='frostNova'] svg { stroke: var(--frost); }
+.spell[data-spell='chainLightning'] { grid-column: 2; grid-row: 1; }
+.spell[data-spell='chainLightning'] svg { fill: var(--lightning); }
+.spell .cd {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(0, 0, 0, 0.7) calc(var(--cd, 0) * 360deg), transparent 0);
+}
+.spell.no-mana { filter: grayscale(1) brightness(0.6); }
+.spell.pressed { border-color: var(--fg); }
+.spell .key { display: none; }
+
+#pause-btn {
+  position: absolute;
+  top: calc(12px + var(--safe-t));
+  right: calc(90px + var(--safe-r));
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: bold;
+  pointer-events: auto;
+}
+
+/* Escritorio: barra de hechizos centrada y sin zonas táctiles */
+body.desktop .touch-zone { display: none; }
+body.desktop #spells {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  bottom: 14px;
+  grid-template-columns: repeat(3, 60px);
+  grid-template-rows: 60px;
+}
+body.desktop .spell { width: 60px; height: 60px; border-radius: 10px; grid-row: 1 !important; pointer-events: none; }
+body.desktop .spell[data-spell='fireball'] { grid-column: 1; }
+body.desktop .spell[data-spell='frostNova'] { grid-column: 2; }
+body.desktop .spell[data-spell='chainLightning'] { grid-column: 3; }
+body.desktop .spell .cd { border-radius: 8px; }
+body.desktop .spell .key {
+  display: block;
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+body.desktop #spells { bottom: 26px; }
+body.desktop #pause-btn { display: none; }
+body.touch .desktop-only, body.desktop .touch-only { display: none; }
+
+/* Menús */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: radial-gradient(ellipse at center, rgba(40, 6, 6, 0.75), rgba(0, 0, 0, 0.95));
+  text-align: center;
+}
+.overlay[hidden] { display: none; }
+.overlay h1 {
+  margin: 0;
+  font-size: clamp(40px, 10vw, 88px);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 24px rgba(200, 48, 26, 0.5), 0 4px 0 #000;
+}
+.overlay h2 { margin: 0; font-size: 36px; letter-spacing: 0.1em; text-transform: uppercase; }
+.subtitle { margin: 0 0 12px; color: var(--muted); font-style: italic; }
+.hint { color: var(--muted); font-size: 13px; max-width: 520px; }
+.buttons { display: flex; flex-direction: column; gap: 10px; min-width: 240px; }
+.buttons button {
+  font: inherit;
+  font-size: 18px;
+  padding: 12px 20px;
+  border: 2px solid var(--border);
+  background: var(--panel);
+  color: var(--fg);
+  cursor: pointer;
+  letter-spacing: 0.05em;
+}
+.buttons button:hover, .buttons button:focus-visible { border-color: var(--accent); outline: none; }
+
+#rotate-hint {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  padding: 24px;
+  background: #000;
+  text-align: center;
+  font-size: 18px;
+  z-index: 10;
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  body.playing #rotate-hint { display: grid; }
+}
+
+@media (max-height: 420px) {
+  .orb { width: 52px; height: 52px; }
+  #spells { grid-template-columns: repeat(2, 62px); grid-template-rows: repeat(2, 62px); }
+  .spell { width: 62px; height: 62px; }
+  #pause-btn { right: calc(76px + var(--safe-r)); }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "hexfall",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dungeon crawler de hechizos en primera persona, gótico oscuro. Móvil primero, jugable en PC.",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test --trace off",
+    "check": "npm run typecheck && npm run test && npm run build && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "@types/three": "0.186.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "4.1.11"
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  }
+}

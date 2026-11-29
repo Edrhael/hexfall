@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Hexfall</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="Vista del juego"></canvas>
+      <div id="hurt"></div>
+
+      <div id="hud" hidden>
+        <div class="orb hp" aria-label="Vida"><div class="fill"></div><span class="value"></span></div>
+        <div class="orb mana" aria-label="Maná"><div class="fill"></div><span class="value"></span></div>
+        <div id="floor-label"></div>
+        <div id="message" role="status" aria-live="polite"></div>
+        <div id="crosshair"></div>
+        <canvas id="staff" width="24" height="48"></canvas>
+
+        <div id="touch-move" class="touch-zone">
+          <div class="stick-base"><div class="stick-knob"></div></div>
+        </div>
+        <div id="touch-look" class="touch-zone"></div>
+
+        <div id="spells">
+          <button class="spell" data-spell="fireball" aria-label="Bola de fuego">
+            <svg viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3-1-3 0-6 1-9z" /></svg>
+            <span class="key">1 · Clic</span><span class="cd"></span>
+          </button>
+          <button class="spell" data-spell="frostNova" aria-label="Nova de escarcha">
+            <svg viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 3.5l3 2 3-2M9 20.5l3-2 3 2" fill="none" stroke-width="2" /></svg>
+            <span class="key">2 · Espacio</span><span class="cd"></span>
+          </button>
+          <button class="spell" data-spell="chainLightning" aria-label="Cadena de rayos">
+            <svg viewBox="0 0 24 24"><path d="M14 2L5 14h6l-2 8 10-13h-6l3-7z" /></svg>
+            <span class="key">3 · Clic dcho.</span><span class="cd"></span>
+          </button>
+        </div>
+        <button id="pause-btn" aria-label="Pausa">II</button>
+      </div>
+
+      <div id="menu" class="overlay">
+        <h1>Hexfall</h1>
+        <p class="subtitle">Desciende. Conjura. No mires atrás.</p>
+        <div class="buttons">
+          <button id="btn-continue" hidden></button>
+          <button id="btn-new">Nueva partida</button>
+        </div>
+        <p class="hint desktop-only">WASD mover · Ratón girar · Clic fuego · Espacio escarcha · Clic dcho. rayo</p>
+        <p class="hint touch-only">Izquierda: moverse · Derecha: girar · Botones: hechizos</p>
+      </div>
+
+      <div id="pause" class="overlay" hidden>
+        <h2>Pausa</h2>
+        <div class="buttons">
+          <button id="btn-resume">Continuar</button>
+          <button id="btn-mute">Silenciar</button>
+          <button id="btn-quit">Menú principal</button>
+        </div>
+      </div>
+
+      <div id="death" class="overlay" hidden>
+        <h2>Has caído</h2>
+        <p id="death-stats"></p>
+        <div class="buttons">
+          <button id="btn-retry">Levantarse</button>
+          <button id="btn-death-quit">Menú principal</button>
+        </div>
+      </div>
+
+      <div id="rotate-hint">Gira el dispositivo para jugar en horizontal</div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
