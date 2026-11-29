@@ -1,20 +1,41 @@
 import * as THREE from 'three';
-import type { Enemy, Projectile } from '../core/entities';
+import { ENEMIES, type Enemy, type EnemyKind, type Pickup, type PickupKind, type Projectile, type ProjectileKind } from '../core/entities';
+import { biomeForDepth } from '../core/lore';
 import type { World } from '../core/world';
 import { buildLevelGeometry } from './level';
-import { ART, drawPixelArt } from './pixelart';
+import { ART, type PixelArt, artSize, drawPixelArt } from './pixelart';
 import { ceilingCanvas, floorCanvas, glowCanvas, pixelTexture, stairsCanvas, wallCanvas } from './textures';
 
 /** Altura interna de renderizado. Baja a propósito: estética retro y GPU barata en móvil. */
 export const DEFAULT_RENDER_HEIGHT = 240;
 const EYE_HEIGHT = 0.62;
-const ENEMY_SCALE: [number, number] = [0.8, 1.2];
 const DYNAMIC_LIGHTS = 2;
 
 interface EnemyView {
   sprite: THREE.Sprite;
   material: THREE.SpriteMaterial;
 }
+
+interface EnemyTextures {
+  idle: THREE.Texture;
+  attack: THREE.Texture | null;
+  dead: THREE.Texture;
+}
+
+function enemyTextures(kind: EnemyKind): EnemyTextures {
+  const arts = ART as Record<string, PixelArt>;
+  const idle = arts[kind]!;
+  const [w, h] = artSize(idle);
+  const tex = (a: PixelArt | undefined): THREE.Texture | null => (a ? pixelTexture(drawPixelArt(a, w, h)) : null);
+  return { idle: tex(idle)!, attack: tex(arts[`${kind}Attack`]), dead: tex(arts[`${kind}Dead`]) ?? tex(idle)! };
+}
+
+const PROJECTILE_STYLE: Record<ProjectileKind, { inner: string; outer: string; scale: number; light: number }> = {
+  fireball: { inner: '#ffd040', outer: '#ff4010', scale: 0.45, light: 0xff7020 },
+  bolt: { inner: '#e0a0ff', outer: '#7020c0', scale: 0.35, light: 0xa040ff },
+  ember: { inner: '#ffe080', outer: '#ff5000', scale: 0.32, light: 0xff6010 },
+  shade: { inner: '#e0f0ff', outer: '#3060ff', scale: 0.35, light: 0x6080ff },
+};
 
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -25,26 +46,36 @@ export class GameRenderer {
   private levelGroup = new THREE.Group();
   private entityGroup = new THREE.Group();
   private torch: THREE.PointLight;
+  private ambient: THREE.AmbientLight;
   private dynamicLights: THREE.PointLight[] = [];
   private stairsGlow: THREE.PointLight;
   private enemyViews = new Map<number, EnemyView>();
   private projectileViews = new Map<number, THREE.Sprite>();
+  private pickupViews = new Map<number, THREE.Sprite>();
   private effectViews = new Map<number, THREE.Object3D>();
   private currentDungeon: unknown = null;
   private bobPhase = 0;
   private lastPos = { x: 0, y: 0 };
 
+  private readonly enemyTex = Object.fromEntries(
+    (Object.keys(ENEMIES) as EnemyKind[]).map((k) => [k, enemyTextures(k)]),
+  ) as Record<EnemyKind, EnemyTextures>;
+
+  private readonly projectileTex = Object.fromEntries(
+    (Object.keys(PROJECTILE_STYLE) as ProjectileKind[]).map((k) => [k, pixelTexture(glowCanvas(PROJECTILE_STYLE[k].inner, PROJECTILE_STYLE[k].outer, 16))]),
+  ) as unknown as Record<ProjectileKind, THREE.Texture>;
+
+  private readonly pickupTex: Record<PickupKind, THREE.Texture> = {
+    potionHealth: pixelTexture(drawPixelArt(ART.potionHealth, 8, 10)),
+    potionMana: pixelTexture(drawPixelArt(ART.potionMana, 8, 10)),
+    lore: pixelTexture(drawPixelArt(ART.lorePage, 8, 10)),
+  };
+
   private readonly tex = {
-    skeleton: pixelTexture(drawPixelArt(ART.skeleton)),
-    skeletonAttack: pixelTexture(drawPixelArt(ART.skeletonAttack)),
-    skeletonDead: pixelTexture(drawPixelArt(ART.skeletonDead)),
-    cultist: pixelTexture(drawPixelArt(ART.cultist)),
-    cultistAttack: pixelTexture(drawPixelArt(ART.cultistAttack)),
-    cultistDead: pixelTexture(drawPixelArt(ART.cultistDead)),
-    fire: pixelTexture(glowCanvas('#ffd040', '#ff4010', 16)),
-    bolt: pixelTexture(glowCanvas('#e0a0ff', '#7020c0', 16)),
     explosion: pixelTexture(glowCanvas('#ffc040', '#c02000', 32)),
     spark: pixelTexture(glowCanvas('#e0f0ff', '#4060ff', 16)),
+    blink: pixelTexture(glowCanvas('#d0b0ff', '#4020a0', 16)),
+    heal: pixelTexture(glowCanvas('#ffe0e0', '#c02040', 16)),
   };
 
   private readonly materials = {
@@ -64,7 +95,8 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 30);
     this.camera.rotation.order = 'YXZ';
 
-    this.scene.add(new THREE.AmbientLight(0x6a5a70, 0.9));
+    this.ambient = new THREE.AmbientLight(0x6a5a70, 0.9);
+    this.scene.add(this.ambient);
     this.torch = new THREE.PointLight(0xffb070, 3.2, 9, 1.2);
     this.scene.add(this.torch);
     this.stairsGlow = new THREE.PointLight(0xff3020, 2.5, 4, 1.5);
@@ -100,6 +132,16 @@ export class GameRenderer {
       view.material.dispose();
     }
     this.enemyViews.clear();
+    for (const sprite of this.pickupViews.values()) {
+      this.entityGroup.remove(sprite);
+      sprite.material.dispose();
+    }
+    this.pickupViews.clear();
+    const biome = biomeForDepth(world.depth);
+    for (const m of Object.values(this.materials)) m.color.setRGB(...biome.tint);
+    (this.scene.fog as THREE.Fog).color.setHex(biome.fog);
+    (this.scene.background as THREE.Color).setHex(biome.fog);
+    this.ambient.color.setHex(biome.ambient);
     const geo = buildLevelGeometry(world.dungeon);
     this.levelGroup.add(
       new THREE.Mesh(geo.walls, this.materials.wall),
@@ -130,7 +172,9 @@ export class GameRenderer {
     this.torch.position.set(p.pos.x, EYE_HEIGHT + 0.2, p.pos.y);
     this.torch.intensity = 3 + Math.sin(world.time * 11) * 0.15 + Math.sin(world.time * 23) * 0.1;
 
+    this.stairsGlow.intensity = world.stairsOpen ? 2.5 + Math.sin(world.time * 3) * 0.5 : 0;
     this.syncEnemies(world);
+    this.syncPickups(world.pickups, world.time);
     this.syncProjectiles(world.projectiles);
     this.syncEffects(world);
     this.renderer.render(this.scene, this.camera);
@@ -140,10 +184,18 @@ export class GameRenderer {
     for (const e of world.enemies) {
       let view = this.enemyViews.get(e.id);
       if (!view) {
-        const material = new THREE.SpriteMaterial({ map: this.tex.skeleton, transparent: true, alphaTest: 0.5, fog: true });
+        const ghost = e.def.kind === 'wraith';
+        const material = new THREE.SpriteMaterial({
+          map: this.enemyTex[e.def.kind].idle,
+          transparent: true,
+          alphaTest: ghost ? 0.05 : 0.5,
+          opacity: ghost ? 0.75 : 1,
+          depthWrite: !ghost,
+          fog: true,
+        });
         const sprite = new THREE.Sprite(material);
         sprite.center.set(0.5, 0);
-        sprite.scale.set(...ENEMY_SCALE);
+        sprite.scale.set(...e.def.size);
         this.entityGroup.add(sprite);
         view = { sprite, material };
         this.enemyViews.set(e.id, view);
@@ -154,15 +206,47 @@ export class GameRenderer {
 
   private styleEnemy(e: Enemy, view: EnemyView, time: number): void {
     const dead = e.hp <= 0;
-    const kind = e.def.kind;
-    const map = dead ? this.tex[`${kind}Dead`] : e.attackAnim > 0 ? this.tex[`${kind}Attack`] : this.tex[kind];
+    const t = this.enemyTex[e.def.kind];
+    const attacking = e.attackAnim > 0;
+    const map = dead ? t.dead : attacking && t.attack ? t.attack : t.idle;
     if (view.material.map !== map) view.material.map = map;
-    const bob = dead ? 0 : Math.abs(Math.sin(time * 6 + e.id)) * 0.03;
+    const floating = e.def.kind === 'wraith';
+    const bob = dead ? 0 : floating ? 0.12 + Math.sin(time * 2.5 + e.id) * 0.06 : Math.abs(Math.sin(time * 6 + e.id)) * 0.03;
     view.sprite.position.set(e.pos.x, bob, e.pos.y);
     view.sprite.renderOrder = dead ? -1 : 0;
+    // Sin fotograma de ataque propio: un pequeño "golpe" de escala.
+    const pulse = !dead && attacking && !t.attack ? 1.08 : 1;
+    const windup = e.charge.state === 'windup';
+    view.sprite.scale.set(e.def.size[0] * pulse, e.def.size[1], 1);
+    if (dead && e.summoned) view.material.opacity = 0;
     if (e.hitFlash > 0) view.material.color.setRGB(3, 3, 3);
+    else if (windup) view.material.color.setRGB(2.2, 0.6, 0.5);
     else if (e.slowFactor < 1) view.material.color.setRGB(0.55, 0.8, 1.6);
     else view.material.color.setRGB(1, 1, 1);
+  }
+
+  private syncPickups(pickups: Pickup[], time: number): void {
+    const alive = new Set<number>();
+    for (const it of pickups) {
+      alive.add(it.id);
+      let sprite = this.pickupViews.get(it.id);
+      if (!sprite) {
+        sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.pickupTex[it.kind], transparent: true, alphaTest: 0.5, fog: true }));
+        sprite.center.set(0.5, 0);
+        sprite.scale.set(0.2, 0.25, 1);
+        this.entityGroup.add(sprite);
+        this.pickupViews.set(it.id, sprite);
+      }
+      const glow = 1.2 + Math.sin(time * 4 + it.id) * 0.3;
+      sprite.material.color.setRGB(glow, glow, glow);
+      sprite.position.set(it.pos.x, 0.05 + Math.abs(Math.sin(time * 2 + it.id)) * 0.08, it.pos.y);
+    }
+    for (const [id, sprite] of this.pickupViews) {
+      if (alive.has(id)) continue;
+      this.entityGroup.remove(sprite);
+      sprite.material.dispose();
+      this.pickupViews.delete(id);
+    }
   }
 
   private syncProjectiles(projectiles: Projectile[]): void {
@@ -171,9 +255,8 @@ export class GameRenderer {
       alive.add(pr.id);
       let sprite = this.projectileViews.get(pr.id);
       if (!sprite) {
-        const map = pr.kind === 'fireball' ? this.tex.fire : this.tex.bolt;
-        sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-        sprite.scale.setScalar(pr.kind === 'fireball' ? 0.45 : 0.35);
+        sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.projectileTex[pr.kind], blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+        sprite.scale.setScalar(PROJECTILE_STYLE[pr.kind].scale);
         this.entityGroup.add(sprite);
         this.projectileViews.set(pr.id, sprite);
       }
@@ -188,7 +271,7 @@ export class GameRenderer {
 
     // Luces dinámicas: primero proyectiles y luego explosiones, hasta el máximo fijo.
     const sources: { x: number; y: number; color: number; intensity: number }[] = [];
-    for (const pr of projectiles) sources.push({ ...pr.pos, color: pr.kind === 'fireball' ? 0xff7020 : 0xa040ff, intensity: 2.2 });
+    for (const pr of projectiles) sources.push({ ...pr.pos, color: PROJECTILE_STYLE[pr.kind].light, intensity: 2.2 });
     this.pendingLightSources = sources;
   }
 
@@ -213,6 +296,13 @@ export class GameRenderer {
           obj.scale.setScalar(s);
           ((obj as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 1 - t;
           lights.push({ ...fx.pos, color: 0xff6010, intensity: 4 * (1 - t) });
+          break;
+        }
+        case 'blink':
+        case 'heal': {
+          obj.position.set(fx.pos.x, fx.kind === 'heal' ? EYE_HEIGHT - 0.3 + t * 0.3 : 0.6, fx.pos.y);
+          obj.scale.setScalar(fx.kind === 'heal' ? 0.6 : 0.4 + t * 1.2);
+          ((obj as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 1 - t;
           break;
         }
         case 'spark': {
@@ -279,7 +369,11 @@ export class GameRenderer {
       case 'explosion':
         return new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.explosion, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       case 'spark':
-        return new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.bolt, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      case 'blink':
+      case 'heal':
+        return new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: this.tex[kind as 'spark' | 'blink' | 'heal'], blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+        );
       case 'nova': {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.75, 1, 32),

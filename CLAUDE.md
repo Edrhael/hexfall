@@ -8,12 +8,13 @@ TypeScript estricto + Three.js + Vite. Tests: Vitest (unitarios) y Playwright (e
 
 ## Arquitectura
 
-- `src/core/` — lógica pura (sin Three ni DOM): mazmorra, colisiones, hechizos, IA, guardado. **Toda regla de juego va aquí y lleva test.**
+- `src/core/` — lógica pura (sin Three ni DOM). **Toda regla de juego va aquí y lleva test.**
+  - `world.ts` estado y reglas · `ai.ts` comportamientos de enemigos · `entities.ts` bestiario · `spells.ts` hechizos · `progression.ts` niveles y talentos · `lore.ts` textos y zonas · `dungeon.ts` generación · `save.ts` guardado, Crónica y ajustes.
 - `src/render/` — Three.js. Lee el estado de `World`; nunca lo modifica.
 - `src/input/` — convierte teclado/ratón/táctil en `InputFrame`.
 - `src/ui/` — HUD y controles táctiles (DOM).
 - `src/audio/` — efectos sintetizados con Web Audio, disparados por `GameEvent`.
-- `src/main.ts` — bucle de paso fijo (60 Hz) y pantallas.
+- `src/main.ts` — bucle de paso fijo (60 Hz) y máquina de pantallas (menú, intro, juego, talentos, páginas, opciones, Crónica).
 
 Flujo: input → `World.update(dt, InputFrame)` → `drainEvents()` (audio/HUD/guardado) → `GameRenderer.render()`.
 
@@ -34,7 +35,10 @@ En contenedores con Chromium preinstalado: `PW_CHROMIUM_PATH=/ruta/a/chrome npm 
 
 ## Reglas
 
-- Equilibrado en `src/core/spells.ts` y `src/core/entities.ts`, no en la lógica.
+- Equilibrado en `spells.ts`, `entities.ts` y `progression.ts`, no en la lógica.
+- Formato de guardado versionado (`version` en `save.ts`). Si cambia, añade migración y test.
+- Sprites: alto máximo 1,3 (techo); hay un test que lo comprueba.
+- Textos del juego en castellano de España; la historia es original, sin nombres de otras franquicias.
 - Presupuesto de rendimiento (test e2e): ≤240 px de alto interno, <60 draw calls, <20k triángulos.
 - Número fijo de luces en escena (cambiarlo recompila shaders).
 - No compartir ni liberar la geometría de `THREE.Sprite` (es global).
@@ -42,4 +46,4 @@ En contenedores con Chromium preinstalado: `PW_CHROMIUM_PATH=/ruta/a/chrome npm 
 
 ## Estado
 
-v0.1 — vertical slice completo (fase 1). Siguiente: fase 1b (ver hoja de ruta en el documento de diseño).
+v0.2 — historia, progresión, bestiario ampliado, jefe, zonas, minimapa y menú completo. Siguiente: fase 2b (botín con afijos). Ver hoja de ruta en `docs/DESIGN.md`.

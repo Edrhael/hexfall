@@ -10,6 +10,7 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private lastPlayed = new Map<string, number>();
   muted = false;
+  private volume = 0.5;
 
   /** Debe llamarse desde un gesto del usuario (requisito de los navegadores). */
   unlock(): void {
@@ -21,7 +22,7 @@ export class Sfx {
     if (!Ctor) return;
     this.ctx = new Ctor();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = this.volume;
     this.master.connect(this.ctx.destination);
     const len = this.ctx.sampleRate;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -32,7 +33,36 @@ export class Sfx {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.05);
+    this.applyGain();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = volume * 0.7;
+    this.applyGain();
+  }
+
+  private applyGain(): void {
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05);
+  }
+
+  /** Arpegio breve para la interfaz (subida de nivel, páginas). */
+  jingle(notes: number[], type: OscillatorType = 'triangle'): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      const t = ctx.currentTime + i * 0.09;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.15, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      g.connect(this.master!);
+      osc.connect(g);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    });
   }
 
   handle(ev: GameEvent): void {
@@ -63,6 +93,35 @@ export class Sfx {
       case 'descend':
         this.tone('sine', 300, 70, 1.2, 0.3);
         break;
+      case 'levelUp':
+        this.jingle([392, 494, 587, 784]);
+        break;
+      case 'pickup':
+        if (ev.kind === 'lore') this.jingle([330, 415, 494], 'sine');
+        else this.tone('sine', 660, 990, 0.15, 0.12);
+        break;
+      case 'potion':
+        this.noiseBurst(0.3, 0.25, 'bandpass', 400, 1600);
+        this.tone('sine', 440, 880, 0.3, 0.1);
+        break;
+      case 'blink':
+        this.tone('sine', 1200, 200, 0.3, 0.12);
+        break;
+      case 'chargeWindup':
+        this.tone('sawtooth', 60, 120, 0.6, 0.3);
+        break;
+      case 'bossAwake':
+      case 'bossPhase':
+        this.tone('sawtooth', 50, 35, 2.2, 0.4);
+        this.noiseBurst(1.5, 0.3, 'lowpass', 400, 80);
+        break;
+      case 'bossDefeated':
+        this.jingle([262, 330, 392, 523, 659], 'sine');
+        break;
+      case 'stairsSealed':
+        this.tone('square', 90, 70, 0.3, 0.12, 'sealed', 0.8);
+        break;
+      case 'potionEmpty':
       case 'noMana':
       case 'noTarget':
         this.tone('square', 110, 100, 0.06, 0.08, 'deny', 0.5);

@@ -1,11 +1,17 @@
 import { type Page, expect, test } from '@playwright/test';
 
+interface DebugWorld {
+  player: { pos: { x: number; y: number }; mana: number; maxMana: number; hp: number; maxHp: number; yaw: number };
+  depth: number;
+  enemies: { pos: { x: number; y: number }; hp: number; aggro: boolean; def: { behavior: string; maxHp: number } }[];
+  progress: { level: number; xp: number; pendingChoices: number; potions: { health: number; mana: number }; talents: Record<string, number> };
+  damageEnemy(e: unknown, amount: number): void;
+  dungeon: { width: number; tiles: Uint8Array };
+}
+
 interface DebugApi {
-  world(): {
-    player: { pos: { x: number; y: number }; mana: number; maxMana: number; hp: number; yaw: number };
-    depth: number;
-    enemies: unknown[];
-  } | null;
+  world(): DebugWorld | null;
+  startAt(depth: number, seed?: number): void;
   screen(): string;
   stats(): { calls: number; triangles: number; width: number; height: number };
   frames(): number;
@@ -26,6 +32,9 @@ async function startGame(page: Page, errors: string[]): Promise<void> {
   await page.goto('/?debug');
   await expect(page.locator('#menu h1')).toHaveText('Hexfall');
   await page.locator('#btn-new').click();
+  // Nueva partida: primero la introducción
+  await expect(page.locator('#intro .paper-title')).toHaveText('Brumavalle');
+  await page.locator('#btn-intro-continue').click();
   await expect(page.locator('#hud')).toBeVisible();
   await page.waitForFunction(() => window.__hexfall.frames() > 10);
 }
@@ -61,7 +70,66 @@ test('guarda la partida y ofrece continuar', async ({ page }) => {
   await startGame(page, errors);
   await page.reload();
   await expect(page.locator('#btn-continue')).toBeVisible();
-  await expect(page.locator('#btn-continue')).toHaveText('Continuar · planta 1');
+  await expect(page.locator('#btn-continue')).toHaveText('Continuar · planta 1 · nivel 1');
+  // Nueva partida con guardado existente pide confirmación
+  await page.locator('#btn-new').click();
+  await expect(page.locator('#confirm-new')).toBeVisible();
+  await page.locator('#btn-cancel-new').click();
+  await expect(page.locator('#confirm-new')).toBeHidden();
+});
+
+test('subir de nivel muestra tres talentos y elegir uno lo aplica', async ({ page }) => {
+  const errors: string[] = [];
+  await startGame(page, errors);
+  await page.evaluate(() => {
+    const w = window.__hexfall.world()!;
+    w.progress.xp = 49;
+    w.damageEnemy(w.enemies[0], 9999);
+  });
+  await expect(page.locator('#levelup')).toBeVisible();
+  await expect(page.locator('#levelup .card')).toHaveCount(3);
+  const before = await page.evaluate(() => window.__hexfall.screen());
+  expect(before).toBe('levelup');
+  await page.locator('#levelup .card').first().click();
+  await expect(page.locator('#levelup')).toBeHidden();
+  const ranks = await page.evaluate(() => Object.values(window.__hexfall.world()!.progress.talents).reduce((a, b) => a + b, 0));
+  expect(ranks).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('planta de jefe: barra de vida al despertar al obispo', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('/?debug');
+  await page.waitForFunction(() => !!window.__hexfall);
+  await page.evaluate(() => window.__hexfall.startAt(5));
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.evaluate(() => {
+    const w = window.__hexfall.world()!;
+    const boss = w.enemies.find((e) => e.def.behavior === 'boss')!;
+    w.damageEnemy(boss, 1);
+  });
+  await expect(page.locator('#boss-bar')).toBeVisible();
+  await expect(page.locator('#boss-bar .name')).toContainText('Obispo Ceniza');
+  expect(errors).toEqual([]);
+});
+
+test('opciones se guardan y la crónica lista las páginas', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.locator('#btn-options').click();
+  await expect(page.locator('#options')).toBeVisible();
+  await page.locator('#opt-quality').selectOption('180');
+  await page.locator('#opt-minimap').uncheck();
+  await page.locator('#btn-options-back').click();
+  await page.reload();
+  await page.locator('#btn-options').click();
+  await expect(page.locator('#opt-quality')).toHaveValue('180');
+  await expect(page.locator('#opt-minimap')).not.toBeChecked();
+  expect(await page.evaluate(() => window.__hexfall.stats().height)).toBeLessThanOrEqual(180);
+  await page.locator('#btn-options-back').click();
+  await page.locator('#btn-codex').click();
+  await expect(page.locator('#codex .codex-list li')).toHaveCount(8);
+  await expect(page.locator('#codex-count')).toHaveText('0 de 8 páginas');
 });
 
 test.describe('escritorio', () => {
@@ -110,6 +178,19 @@ test.describe('móvil', () => {
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
       expect(box.y).toBeGreaterThan(hp.y + hp.height);
     }
+  });
+
+  test('tocar una poción la bebe', async ({ page }) => {
+    const errors: string[] = [];
+    await startGame(page, errors);
+    await clearEnemies(page);
+    await page.evaluate(() => {
+      window.__hexfall.world()!.player.hp = 20;
+    });
+    await page.locator('.potion[data-potion="health"]').tap();
+    await expect.poll(() => page.evaluate(() => window.__hexfall.world()!.player.hp)).toBeGreaterThan(50);
+    expect(await page.evaluate(() => window.__hexfall.world()!.progress.potions.health)).toBe(1);
+    expect(errors).toEqual([]);
   });
 
   test('tocar un hechizo lo lanza', async ({ page }) => {

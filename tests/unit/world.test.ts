@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ENEMIES, type Enemy } from '../../src/core/entities';
-import type { EnemyKind } from '../../src/core/dungeon';
 import { SPELLS } from '../../src/core/spells';
 import { NO_INPUT, World, createPlayer } from '../../src/core/world';
-import { dungeonFromAscii } from './helpers';
+import { dungeonFromAscii, makeEnemy as enemy } from './helpers';
 
 const ARENA = dungeonFromAscii([
   '################',
@@ -16,11 +14,6 @@ const ARENA = dungeonFromAscii([
   '################',
 ]);
 
-let nextId = 1000;
-function enemy(kind: EnemyKind, x: number, y: number): Enemy {
-  const def = ENEMIES[kind];
-  return { id: nextId++, def, pos: { x, y }, hp: def.maxHp, aggro: false, attackTimer: 0, slowTimer: 0, slowFactor: 1, hitFlash: 0, attackAnim: 0 };
-}
 
 function arenaWorld(): World {
   const w = new World({ seed: 1 });
@@ -28,6 +21,8 @@ function arenaWorld(): World {
   w.player = createPlayer({ x: 2.5, y: 3.5 });
   w.player.yaw = 0;
   w.enemies = [];
+  w.pickups = [];
+  w.explored = new Uint8Array(ARENA.width * ARENA.height);
   w.drainEvents();
   return w;
 }

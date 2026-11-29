@@ -1,5 +1,8 @@
+import { Tile } from '../core/dungeon';
+import { biomeForDepth } from '../core/lore';
+import { xpToNext } from '../core/progression';
 import { SPELLS, SPELL_ORDER, type School, type SpellId } from '../core/spells';
-import type { GameEvent, World } from '../core/world';
+import { type GameEvent, type World, spellStats } from '../core/world';
 import type { Controls } from '../input/controls';
 
 const SCHOOL_COLORS: Record<School, string> = { fire: '#ff7a2a', frost: '#8fd0ff', lightning: '#e8e0ff' };
@@ -35,11 +38,30 @@ export class Hud {
   private messageTimer = 0;
   private staffTimer = 0;
   private orbColor = '#6a3cff';
+  private xpFill = document.querySelector<HTMLElement>('#xp-bar .fill')!;
+  private bossBar = $('boss-bar');
+  private bossName = this.bossBar.querySelector<HTMLElement>('.name')!;
+  private bossFill = this.bossBar.querySelector<HTMLElement>('.fill')!;
+  private minimap = $('minimap') as HTMLCanvasElement;
+  private minimapTimer = 0;
+  private potionButtons = new Map<'health' | 'mana', HTMLElement>();
+  /** Se llama al recibir daño (vibración, según ajustes). */
+  onPlayerHit: (() => void) | null = null;
+  showMinimap = true;
 
   constructor(private readonly controls: Controls) {
     for (const id of SPELL_ORDER) {
       const btn = document.querySelector<HTMLElement>(`.spell[data-spell="${id}"]`);
       if (btn) this.buttons.set(id, btn);
+    }
+    for (const kind of ['health', 'mana'] as const) {
+      const btn = document.querySelector<HTMLElement>(`.potion[data-potion="${kind}"]`);
+      if (!btn) continue;
+      this.potionButtons.set(kind, btn);
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.controls.pressPotion(kind);
+      });
     }
     this.bindSpellButtons();
     this.bindTouchZones();
@@ -69,14 +91,37 @@ export class Hud {
     this.setStyle('mana', this.manaFill, 'transform', `scaleY(${(p.mana / p.maxMana).toFixed(3)})`);
     this.setText('hpv', this.hpValue, String(Math.ceil(p.hp)));
     this.setText('manav', this.manaValue, String(Math.floor(p.mana)));
-    this.setText('floor', this.floorLabel, `Planta ${world.depth}`);
+    const pr = world.progress;
+    this.setText('floor', this.floorLabel, `Planta ${world.depth} · Nivel ${pr.level}`);
+    this.setStyle('xp', this.xpFill, 'transform', `scaleX(${Math.min(1, pr.xp / xpToNext(pr.level)).toFixed(3)})`);
+
+    for (const [kind, btn] of this.potionButtons) {
+      const n = pr.potions[kind];
+      this.setText(`pot-${kind}`, btn.querySelector<HTMLElement>('.count')!, String(n));
+      if (btn.classList.contains('empty') !== (n === 0)) btn.classList.toggle('empty', n === 0);
+    }
+
+    const boss = world.boss;
+    const showBoss = !!boss && boss.aggro;
+    if (this.bossBar.hidden === showBoss) this.bossBar.hidden = !showBoss;
+    if (boss && showBoss) {
+      this.setText('boss-name', this.bossName, boss.def.name);
+      this.setStyle('boss', this.bossFill, 'transform', `scaleX(${(boss.hp / boss.def.maxHp).toFixed(3)})`);
+    }
+
+    this.minimapTimer -= dt;
+    if (this.minimap.hidden === this.showMinimap) this.minimap.hidden = !this.showMinimap;
+    if (this.showMinimap && this.minimapTimer <= 0) {
+      this.minimapTimer = 0.2;
+      this.drawMinimap(world);
+    }
 
     for (const [id, btn] of this.buttons) {
-      const def = SPELLS[id];
-      const cd = (p.cooldowns[id] ?? 0) / def.cooldown;
+      const stats = spellStats(id, world.mods);
+      const cd = (p.cooldowns[id] ?? 0) / stats.cooldown;
       const cdEl = btn.querySelector<HTMLElement>('.cd')!;
       this.setStyle(`cd-${id}`, cdEl, '--cd', cd.toFixed(2));
-      const noMana = p.mana < def.manaCost;
+      const noMana = p.mana < stats.cost;
       if (btn.classList.contains('no-mana') !== noMana) btn.classList.toggle('no-mana', noMana);
     }
 
@@ -103,6 +148,7 @@ export class Hud {
         this.staffTimer = 0.12;
         break;
       case 'playerHit':
+        this.onPlayerHit?.();
         this.hurt.classList.add('on');
         requestAnimationFrame(() => this.hurt.classList.remove('on'));
         break;
@@ -113,7 +159,32 @@ export class Hud {
         this.flash('Sin objetivo', 0.8);
         break;
       case 'descend':
-        this.flash(`Planta ${ev.depth}`, 2);
+        this.flash(`${biomeForDepth(ev.depth).name} · Planta ${ev.depth}`, 2.5);
+        break;
+      case 'stairsSealed':
+        this.flash('Un poder impío sella la escalera', 2);
+        break;
+      case 'bossAwake':
+        this.flash('Aurel, el Obispo Ceniza, despierta', 2.5);
+        break;
+      case 'bossPhase':
+        this.flash('La ceniza arde con más fuerza', 2);
+        break;
+      case 'bossDefeated':
+        this.flash('El Obispo Ceniza se deshace en polvo', 3);
+        break;
+      case 'potion':
+        this.flash(ev.kind === 'health' ? 'Vida restaurada' : 'Maná restaurado', 0.8);
+        break;
+      case 'potionEmpty':
+        this.flash(ev.kind === 'health' ? 'No quedan pociones de vida' : 'No quedan pociones de maná', 0.9);
+        break;
+      case 'pickup':
+        if (ev.kind === 'potionHealth') this.flash('Poción de vida', 0.8);
+        else if (ev.kind === 'potionMana') this.flash('Poción de maná', 0.8);
+        break;
+      case 'chargeWindup':
+        this.flash('¡Embestida!', 0.6);
         break;
     }
   }
@@ -122,6 +193,43 @@ export class Hud {
     this.message.textContent = text;
     this.message.classList.add('on');
     this.messageTimer = seconds;
+  }
+
+  /** Minimapa de casillas exploradas, centrado en el jugador. */
+  private drawMinimap(world: World): void {
+    const ctx = this.minimap.getContext('2d');
+    if (!ctx) return;
+    const size = this.minimap.width;
+    const d = world.dungeon;
+    const p = world.player;
+    const half = size / 2;
+    const scale = 2; // píxeles por casilla
+    ctx.clearRect(0, 0, size, size);
+    const span = Math.ceil(half / scale);
+    const px = Math.floor(p.pos.x);
+    const py = Math.floor(p.pos.y);
+    for (let ty = py - span; ty <= py + span; ty++) {
+      for (let tx = px - span; tx <= px + span; tx++) {
+        if (tx < 0 || ty < 0 || tx >= d.width || ty >= d.height) continue;
+        const i = ty * d.width + tx;
+        if (!world.explored[i]) continue;
+        const t = d.tiles[i];
+        if (t === Tile.Wall) continue;
+        ctx.fillStyle = t === Tile.Stairs ? (world.stairsOpen ? '#ff4020' : '#802010') : 'rgba(200,180,150,0.55)';
+        ctx.fillRect(half + (tx - p.pos.x) * scale, half + (ty - p.pos.y) * scale, scale, scale);
+      }
+    }
+    for (const it of world.pickups) {
+      const i = Math.floor(it.pos.y) * d.width + Math.floor(it.pos.x);
+      if (!world.explored[i]) continue;
+      ctx.fillStyle = it.kind === 'lore' ? '#f0e0a0' : it.kind === 'potionHealth' ? '#ff4040' : '#4080ff';
+      ctx.fillRect(half + (it.pos.x - p.pos.x) * scale - 1, half + (it.pos.y - p.pos.y) * scale - 1, 2, 2);
+    }
+    // Jugador: punto y dirección
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(half - 1, half - 1, 3, 3);
+    ctx.fillRect(half + Math.cos(p.yaw) * 4, half + Math.sin(p.yaw) * 4, 1, 1);
+    ctx.fillRect(half + Math.cos(p.yaw) * 5, half + Math.sin(p.yaw) * 5, 1, 1);
   }
 
   /** Báculo en primer plano, dibujado en pixel art; el orbe toma el color de la escuela lanzada. */

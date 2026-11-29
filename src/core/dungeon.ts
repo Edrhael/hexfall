@@ -1,5 +1,8 @@
+import { ENEMIES, type EnemyDef, type EnemyKind } from './entities';
 import { Rng } from './rng';
 import type { Vec2 } from './math';
+
+export type { EnemyKind };
 
 export enum Tile {
   Wall = 0,
@@ -13,8 +16,6 @@ export interface Room {
   w: number;
   h: number;
 }
-
-export type EnemyKind = 'skeleton' | 'cultist';
 
 export interface Spawn {
   x: number;
@@ -33,6 +34,30 @@ export interface Dungeon {
   /** Casilla de la escalera de bajada. */
   stairs: { x: number; y: number };
   spawns: Spawn[];
+  /** Casilla para la página de diario de la planta (si la hay). */
+  loreSpot: { x: number; y: number };
+  /** Plantas de jefe: el jefe custodia la escalera. */
+  isBossFloor: boolean;
+}
+
+/** Cada cuántas plantas aparece un jefe. */
+export const BOSS_EVERY = 5;
+
+export const isBossDepth = (depth: number): boolean => depth % BOSS_EVERY === 0;
+
+/** Enemigos que pueden aparecer a una profundidad dada (los jefes nunca salen aleatoriamente). */
+export function eligibleEnemies(depth: number): EnemyDef[] {
+  return Object.values(ENEMIES).filter((d) => d.weight > 0 && d.minDepth <= depth);
+}
+
+function pickWeighted(rng: Rng, defs: EnemyDef[]): EnemyDef {
+  const total = defs.reduce((a, d) => a + d.weight, 0);
+  let r = rng.next() * total;
+  for (const d of defs) {
+    r -= d.weight;
+    if (r <= 0) return d;
+  }
+  return defs[defs.length - 1]!;
 }
 
 export interface DungeonOptions {
@@ -84,6 +109,13 @@ export function generateDungeon(seed: number, opts: DungeonOptions = {}): Dungeo
   // 1. Salas
   const targetRooms = Math.min(6 + depth, 12);
   const rooms: Room[] = [];
+  const isBossFloor = isBossDepth(depth);
+  let arena: Room | null = null;
+  if (isBossFloor) {
+    const size = 11;
+    arena = { x: rng.int(2, width - size - 3), y: rng.int(2, height - size - 3), w: size, h: size };
+    rooms.push(arena);
+  }
   for (let attempt = 0; attempt < 400 && rooms.length < targetRooms; attempt++) {
     const w = rng.int(5, 9);
     const h = rng.int(5, 9);
@@ -137,39 +169,83 @@ export function generateDungeon(seed: number, opts: DungeonOptions = {}): Dungeo
     start: { x: 0, y: 0 },
     stairs: { x: 0, y: 0 },
     spawns: [],
+    loreSpot: { x: 0, y: 0 },
+    isBossFloor,
   };
 
-  // 3. Inicio y escalera: la escalera va a la sala más lejana (por recorrido) del inicio.
-  const startRoom = ordered[0]!;
+  // 3. Inicio y escalera, en las dos salas más separadas por recorrido.
+  //    En plantas de jefe la escalera está siempre en la arena.
+  const farthestFrom = (room: Room, exclude: Room): Room => {
+    const c = center(room);
+    const dist = floodDistances(dungeon, c.x, c.y);
+    let best = exclude === ordered[0] ? ordered[ordered.length - 1]! : ordered[0]!;
+    let bestD = -1;
+    for (const r of ordered) {
+      if (r === exclude || r === room) continue;
+      const rc = center(r);
+      const dd = dist[rc.y * width + rc.x] ?? -1;
+      if (dd > bestD) {
+        bestD = dd;
+        best = r;
+      }
+    }
+    return best;
+  };
+  let startRoom: Room;
+  let stairsRoom: Room;
+  if (arena) {
+    stairsRoom = arena;
+    startRoom = farthestFrom(arena, arena);
+  } else {
+    startRoom = ordered[0]!;
+    stairsRoom = farthestFrom(startRoom, startRoom);
+  }
   const sc = center(startRoom);
   dungeon.start = { x: sc.x + 0.5, y: sc.y + 0.5 };
-  const distances = floodDistances(dungeon, sc.x, sc.y);
-  let stairsRoom = ordered[ordered.length - 1]!;
-  let best = -1;
-  for (const r of ordered) {
-    if (r === startRoom) continue;
-    const c = center(r);
-    const dd = distances[c.y * width + c.x] ?? -1;
-    if (dd > best) {
-      best = dd;
-      stairsRoom = r;
-    }
-  }
   const stc = center(stairsRoom);
   dungeon.stairs = stc;
   tiles[stc.y * width + stc.x] = Tile.Stairs;
+  // El inicio se reordena al principio para que rooms[0] sea siempre la sala segura.
+  dungeon.rooms = [startRoom, ...ordered.filter((r) => r !== startRoom)];
 
-  // 4. Enemigos: ninguno en la sala de inicio; los cultistas aparecen más con la profundidad.
-  const cultistChance = Math.min(0.15 + depth * 0.1, 0.5);
-  for (const r of ordered) {
-    if (r === startRoom) continue;
-    const count = rng.int(1, 2 + Math.floor(depth / 2));
-    for (let i = 0; i < count; i++) {
+  // 4. Enemigos por grupos según la tabla de profundidad. Ninguno en la sala de inicio.
+  const occupied = new Set<number>([stc.y * width + stc.x]);
+  const place = (r: Room, kind: EnemyKind): boolean => {
+    for (let tries = 0; tries < 10; tries++) {
       const x = rng.int(r.x + 1, r.x + r.w - 2);
       const y = rng.int(r.y + 1, r.y + r.h - 2);
-      if (x === stc.x && y === stc.y) continue;
-      if (dungeon.spawns.some((s) => s.x === x && s.y === y)) continue;
-      dungeon.spawns.push({ x, y, kind: rng.chance(cultistChance) ? 'cultist' : 'skeleton' });
+      const idx = y * width + x;
+      if (occupied.has(idx)) continue;
+      occupied.add(idx);
+      dungeon.spawns.push({ x, y, kind });
+      return true;
+    }
+    return false;
+  };
+  const eligible = eligibleEnemies(depth);
+  for (const r of dungeon.rooms) {
+    if (r === startRoom) continue;
+    if (r === arena) {
+      place(r, 'bishop');
+      continue;
+    }
+    const groups = rng.int(1, 1 + Math.floor((depth + 1) / 3));
+    for (let g = 0; g < groups; g++) {
+      const def = pickWeighted(rng, eligible);
+      const n = rng.int(def.pack[0], def.pack[1]);
+      for (let i = 0; i < n; i++) place(r, def.kind);
+    }
+  }
+
+  // 5. Página de diario: en una sala intermedia, nunca en la de inicio.
+  const middle = dungeon.rooms.filter((r) => r !== startRoom && r !== stairsRoom);
+  const loreRoom = middle.length > 0 ? rng.pick(middle) : stairsRoom;
+  for (let tries = 0; tries < 20; tries++) {
+    const x = rng.int(loreRoom.x + 1, loreRoom.x + loreRoom.w - 2);
+    const y = rng.int(loreRoom.y + 1, loreRoom.y + loreRoom.h - 2);
+    if (tiles[y * width + x] === Tile.Floor) {
+      dungeon.loreSpot = { x, y };
+      break;
     }
   }
 

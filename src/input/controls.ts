@@ -8,6 +8,8 @@ const MOUSE_SENSITIVITY = 0.0028; // rad/px
 const TOUCH_LOOK_SENSITIVITY = 0.007; // rad/px
 const JOYSTICK_RADIUS = 56; // px CSS
 
+const POTION_KEYS: Record<string, 'health' | 'mana'> = { KeyR: 'health', Digit4: 'health', KeyT: 'mana', Digit5: 'mana' };
+
 const SPELL_KEYS: Record<string, SpellId> = {
   Digit1: 'fireball',
   Digit2: 'frostNova',
@@ -28,6 +30,9 @@ export class Controls {
   private mouseTurn = 0;
   private touchTurn = 0;
   private queued: SpellId[] = [];
+  private potion: 'health' | 'mana' | null = null;
+  /** Multiplicador de sensibilidad de giro (ajustes). */
+  sensitivity = 1;
   private held = new Set<SpellId>();
   private joystick = { x: 0, y: 0 };
   private enabled = true;
@@ -56,6 +61,7 @@ export class Controls {
     this.keys.clear();
     this.held.clear();
     this.queued = [];
+    this.potion = null;
     this.mouseTurn = 0;
     this.touchTurn = 0;
     this.joystick = { x: 0, y: 0 };
@@ -72,6 +78,8 @@ export class Controls {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
     this.setMode('desktop');
+    const potion = POTION_KEYS[e.code];
+    if (potion && !e.repeat) this.potion = potion;
     const spell = SPELL_KEYS[e.code];
     if (spell && !e.repeat) {
       this.queued.push(spell);
@@ -89,7 +97,7 @@ export class Controls {
 
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.enabled || document.pointerLockElement !== this.canvas) return;
-    this.mouseTurn += e.movementX * MOUSE_SENSITIVITY;
+    this.mouseTurn += e.movementX * MOUSE_SENSITIVITY * this.sensitivity;
   };
 
   private mouseSpell(button: number): SpellId | null {
@@ -131,7 +139,7 @@ export class Controls {
 
   addTouchLook(dxPixels: number): void {
     this.setMode('touch');
-    if (this.enabled) this.touchTurn += dxPixels * TOUCH_LOOK_SENSITIVITY;
+    if (this.enabled) this.touchTurn += dxPixels * TOUCH_LOOK_SENSITIVITY * this.sensitivity;
   }
 
   pressSpell(spell: SpellId): void {
@@ -139,6 +147,10 @@ export class Controls {
     this.setMode('touch');
     this.queued.push(spell);
     this.held.add(spell);
+  }
+
+  pressPotion(kind: 'health' | 'mana'): void {
+    if (this.enabled) this.potion = kind;
   }
 
   releaseSpell(spell: SpellId): void {
@@ -149,7 +161,7 @@ export class Controls {
 
   /** Devuelve la entrada de un paso de simulación de duración dt. */
   sample(dt: number): InputFrame {
-    if (!this.enabled) return { forward: 0, strafe: 0, turn: 0, cast: null };
+    if (!this.enabled) return { forward: 0, strafe: 0, turn: 0, cast: null, potion: null };
     const k = this.keys;
     let forward = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     let strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
@@ -167,7 +179,9 @@ export class Controls {
 
     // Los toques rápidos se encolan; mantener pulsado repite cuando lo permite el enfriamiento.
     const cast = this.queued.shift() ?? this.held.values().next().value ?? null;
-    return { forward, strafe, turn, cast };
+    const potion = this.potion;
+    this.potion = null;
+    return { forward, strafe, turn, cast, potion };
   }
 
   /** Semiángulo de autoapuntado según el modo de control. */

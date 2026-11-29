@@ -7,6 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Dungeon crawler de hechizos en primera persona. Desciende bajo la catedral hundida de San Ilmar." />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <title>Hexfall</title>
@@ -19,10 +20,15 @@
       <div id="hud" hidden>
         <div class="orb hp" aria-label="Vida"><div class="fill"></div><span class="value"></span></div>
         <div class="orb mana" aria-label="Maná"><div class="fill"></div><span class="value"></span></div>
-        <div id="floor-label"></div>
+        <div id="top-center">
+          <div id="floor-label"></div>
+          <div id="boss-bar" hidden><span class="name"></span><div class="track"><div class="fill"></div></div></div>
+        </div>
+        <canvas id="minimap" width="64" height="64" aria-label="Mapa"></canvas>
         <div id="message" role="status" aria-live="polite"></div>
         <div id="crosshair"></div>
         <canvas id="staff" width="24" height="48"></canvas>
+        <div id="xp-bar" aria-label="Experiencia"><div class="fill"></div></div>
 
         <div id="touch-move" class="touch-zone">
           <div class="stick-base"><div class="stick-knob"></div></div>
@@ -30,6 +36,10 @@
         <div id="touch-look" class="touch-zone"></div>
 
         <div id="spells">
+          <div class="potions">
+            <button class="potion" data-potion="health" aria-label="Poción de vida"><span class="count">0</span><span class="key">R</span></button>
+            <button class="potion" data-potion="mana" aria-label="Poción de maná"><span class="count">0</span><span class="key">T</span></button>
+          </div>
           <button class="spell" data-spell="fireball" aria-label="Bola de fuego">
             <svg viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3-1-3 0-6 1-9z" /></svg>
             <span class="key">1 · Clic</span><span class="cd"></span>
@@ -46,24 +56,91 @@
         <button id="pause-btn" aria-label="Pausa">II</button>
       </div>
 
-      <div id="menu" class="overlay">
-        <h1>Hexfall</h1>
-        <p class="subtitle">Desciende. Conjura. No mires atrás.</p>
-        <div class="buttons">
-          <button id="btn-continue" hidden></button>
-          <button id="btn-new">Nueva partida</button>
+      <!-- Menú principal: transparente para dejar ver la mazmorra animada detrás -->
+      <div id="menu" class="overlay menu">
+        <div class="menu-inner">
+          <h1>Hexfall</h1>
+          <p class="subtitle">Bajo Brumavalle duerme una estrella que no debería haber caído.</p>
+          <div class="buttons">
+            <button id="btn-continue" hidden></button>
+            <button id="btn-new">Nueva partida</button>
+            <button id="btn-codex">Crónica</button>
+            <button id="btn-options">Opciones</button>
+          </div>
+          <div id="confirm-new" class="confirm" hidden>
+            <p>Empezar de nuevo borrará la partida guardada. La Crónica se conserva.</p>
+            <div class="row">
+              <button id="btn-confirm-new">Empezar</button>
+              <button id="btn-cancel-new">Cancelar</button>
+            </div>
+          </div>
+          <p class="hint desktop-only">WASD mover · Ratón girar · Clic fuego · Espacio escarcha · Clic dcho. rayo · R/T pociones · M mapa</p>
+          <p class="hint touch-only">Izquierda: moverse · Derecha: girar · Botones: hechizos y pociones</p>
+          <p class="version">v0.2</p>
         </div>
-        <p class="hint desktop-only">WASD mover · Ratón girar · Clic fuego · Espacio escarcha · Clic dcho. rayo</p>
-        <p class="hint touch-only">Izquierda: moverse · Derecha: girar · Botones: hechizos</p>
+      </div>
+
+      <div id="intro" class="overlay paper-screen" hidden>
+        <article class="paper">
+          <h2 class="paper-title"></h2>
+          <div class="paper-body"></div>
+          <button class="paper-continue" id="btn-intro-continue">Descender</button>
+        </article>
+      </div>
+
+      <div id="lore" class="overlay paper-screen" hidden>
+        <article class="paper">
+          <p class="paper-kicker">Has encontrado una página</p>
+          <h2 class="paper-title"></h2>
+          <div class="paper-body"></div>
+          <button class="paper-continue" id="btn-lore-continue">Guardar en la Crónica</button>
+        </article>
+      </div>
+
+      <div id="levelup" class="overlay" hidden>
+        <h2>Nivel <span class="level"></span></h2>
+        <p class="subtitle">Elige un don</p>
+        <div class="cards"></div>
       </div>
 
       <div id="pause" class="overlay" hidden>
         <h2>Pausa</h2>
+        <p id="pause-stats" class="subtitle"></p>
         <div class="buttons">
           <button id="btn-resume">Continuar</button>
-          <button id="btn-mute">Silenciar</button>
+          <button id="btn-pause-codex">Crónica</button>
+          <button id="btn-pause-options">Opciones</button>
           <button id="btn-quit">Menú principal</button>
         </div>
+      </div>
+
+      <div id="options" class="overlay" hidden>
+        <h2>Opciones</h2>
+        <form class="options-form" onsubmit="return false">
+          <label>Sensibilidad de giro <output id="out-sensitivity"></output>
+            <input type="range" id="opt-sensitivity" min="0.4" max="2.5" step="0.1" />
+          </label>
+          <label>Volumen <output id="out-volume"></output>
+            <input type="range" id="opt-volume" min="0" max="1" step="0.05" />
+          </label>
+          <label>Calidad
+            <select id="opt-quality">
+              <option value="180">Baja (más rápido)</option>
+              <option value="240">Media</option>
+              <option value="360">Alta</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="opt-vibration" /> Vibración al recibir daño</label>
+          <label class="check"><input type="checkbox" id="opt-minimap" /> Mostrar minimapa</label>
+        </form>
+        <div class="buttons"><button id="btn-options-back">Volver</button></div>
+      </div>
+
+      <div id="codex" class="overlay" hidden>
+        <h2>Crónica</h2>
+        <p class="subtitle" id="codex-count"></p>
+        <ol class="codex-list"></ol>
+        <div class="buttons"><button id="btn-codex-back">Volver</button></div>
       </div>
 
       <div id="death" class="overlay" hidden>
